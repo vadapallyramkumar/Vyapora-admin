@@ -1,6 +1,6 @@
 import { getAccessToken, signOut } from './auth'
 
-const DEFAULT_BASE = 'https://ecomm-api-pue0.onrender.com'
+const DEFAULT_BASE = 'https://vyapora-api.onrender.com'
 
 export function getApiBaseUrl(): string {
   const base = import.meta.env.VITE_API_BASE_URL?.trim()

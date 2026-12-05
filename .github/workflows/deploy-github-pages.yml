@@ -39,7 +39,7 @@ jobs:
           # Project site: https://<user>.github.io/<repo>/
           # configure-pages reports /<repo> with no trailing slash. Vite needs the slash.
           BASE_PATH: ${{ steps.pages.outputs.base_path }}/
-          VITE_API_BASE_URL: https://ecomm-api-pue0.onrender.com
+          VITE_API_BASE_URL: https://vyapora-api.onrender.com
 
       - name: SPA fallback for client routes
         run: cp dist/index.html dist/404.html
