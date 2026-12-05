@@ -157,7 +157,7 @@ function ColorField({
   onChange: (value: string) => void
   hint: string
 }) {
-  const picker = HEX_COLOR.test(value) ? value : '#A02C68'
+  const picker = HEX_COLOR.test(value) ? value.toLowerCase() : '#a02c68'
   return (
     <label className="block">
       <span className={homeLabelClass}>{label}</span>
@@ -166,15 +166,15 @@ function ColorField({
           type="color"
           aria-label={`${label} picker`}
           value={picker}
-          onChange={(event) => onChange(event.target.value.toUpperCase())}
+          onChange={(event) => onChange(event.target.value.toLowerCase())}
           className="h-11 w-14 cursor-pointer rounded-lg border border-border bg-white p-1"
         />
         <input
-          className={`${homeFieldClass} font-mono uppercase`}
+          className={`${homeFieldClass} font-mono`}
           value={value}
           spellCheck={false}
           maxLength={7}
-          onChange={(event) => onChange(event.target.value.toUpperCase())}
+          onChange={(event) => onChange(event.target.value)}
         />
       </div>
       <p className="mt-1.5 text-[0.78rem] text-muted">{hint}</p>
@@ -188,10 +188,19 @@ export function StoreProfileForm({ onSuccess, onError }: StoreProfileFormProps) 
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState('')
   const [profile, setProfile] = useState<StoreProfile>(DEFAULT_STORE_PROFILE)
+  const [formKey, setFormKey] = useState(0)
   const [pickerOpen, setPickerOpen] = useState(false)
 
   function applyProfile(next: StoreProfile) {
-    setProfile({ ...DEFAULT_STORE_PROFILE, ...next })
+    const saved: StoreProfile = { ...DEFAULT_STORE_PROFILE, ...next }
+    for (const field of COLOR_FIELDS) {
+      const value = String(saved[field.key] ?? '').trim()
+      saved[field.key] = HEX_COLOR.test(value)
+        ? value.toLowerCase()
+        : String(DEFAULT_STORE_PROFILE[field.key]).toLowerCase()
+    }
+    setProfile(saved)
+    setFormKey((key) => key + 1)
   }
 
   async function load() {
@@ -254,7 +263,7 @@ export function StoreProfileForm({ onSuccess, onError }: StoreProfileFormProps) 
       return null
     }
     for (const field of COLOR_FIELDS) {
-      const value = String(next[field.key]).trim().toUpperCase()
+      const value = String(next[field.key]).trim().toLowerCase()
       if (!HEX_COLOR.test(value)) {
         setFormError(`${field.label} must be a hex color like #A02C68.`)
         return null
@@ -333,7 +342,7 @@ export function StoreProfileForm({ onSuccess, onError }: StoreProfileFormProps) 
 
   return (
     <>
-      <form onSubmit={handleSubmit} className="mt-6 max-w-3xl space-y-5">
+      <form key={formKey} onSubmit={handleSubmit} className="mt-6 max-w-3xl space-y-5">
         {formError ? (
           <p className="text-[0.9rem] text-burgundy-soft" role="alert">
             {formError}
