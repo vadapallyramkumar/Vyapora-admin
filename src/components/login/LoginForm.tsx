@@ -64,7 +64,7 @@ export function LoginForm() {
               Welcome back!
             </h2>
             <p className="mt-1.5 text-[0.85rem] text-muted">
-              Sign in to your BabyPleates admin account
+              Sign in to your Vyapora admin account
             </p>
           </header>
 

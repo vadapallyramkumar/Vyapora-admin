@@ -20,8 +20,8 @@ const navItems = [
 function BrandBlock({ id }: { id?: string }) {
   return (
     <div className="px-2">
-      <p id={id} className="font-display text-[1.15rem] font-semibold tracking-[0.06em]">
-        BABY PLEATES
+      <p id={id} className="font-display text-[2rem] font-semibold tracking-[0.06em]">
+        Vyapora
       </p>
       <p className="mt-0.5 text-[0.65rem] tracking-[0.22em] text-sidebar-muted uppercase">
         Admin Studio

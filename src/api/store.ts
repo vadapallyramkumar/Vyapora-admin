@@ -28,6 +28,13 @@ export type StoreProfile = {
   instagramUrl: string
   email: string
   whatsappGreeting: string
+  brandColor: string
+  brandColorDark: string
+  backgroundColor: string
+  accentColor: string
+  accentSoftColor: string
+  borderColor: string
+  inkColor: string
   updatedAt?: string
 }
 
@@ -61,6 +68,13 @@ export const DEFAULT_STORE_PROFILE: StoreProfile = {
   instagramUrl: 'https://www.instagram.com/babypleats',
   email: 'hello@babypleats.com',
   whatsappGreeting: 'Hi Baby Pleats!',
+  brandColor: '#A02C68',
+  brandColorDark: '#8B235A',
+  backgroundColor: '#FFF8F5',
+  accentColor: '#F5E6EC',
+  accentSoftColor: '#FBF0F4',
+  borderColor: '#E8D0DA',
+  inkColor: '#7A1B30',
 }
 
 export async function fetchStoreProfile(): Promise<StoreProfile> {

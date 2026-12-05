@@ -44,6 +44,50 @@ const TEXT_KEYS = [
   'whatsappGreeting',
 ] as const satisfies readonly (keyof StoreProfile)[]
 
+const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/
+
+const COLOR_FIELDS = [
+  {
+    key: 'brandColor',
+    label: 'Primary',
+    hint: 'Buttons, links, prices, and the announcement bar.',
+  },
+  {
+    key: 'brandColorDark',
+    label: 'Primary hover',
+    hint: 'Used when a primary button is hovered.',
+  },
+  {
+    key: 'backgroundColor',
+    label: 'Page background',
+    hint: 'The main background behind the store.',
+  },
+  {
+    key: 'accentColor',
+    label: 'Soft fill',
+    hint: 'Image wells, the active menu item, and highlights.',
+  },
+  {
+    key: 'accentSoftColor',
+    label: 'Panels',
+    hint: 'Footer, notes, and other soft panels.',
+  },
+  {
+    key: 'borderColor',
+    label: 'Borders',
+    hint: 'Dividers, cards, and form borders.',
+  },
+  {
+    key: 'inkColor',
+    label: 'Product ink',
+    hint: 'Product and collection titles, and their buttons.',
+  },
+] as const satisfies readonly {
+  key: keyof StoreProfile
+  label: string
+  hint: string
+}[]
+
 function Section({
   title,
   hint,
@@ -98,6 +142,42 @@ function Field({
         />
       )}
       {hint ? <p className="mt-1.5 text-[0.78rem] text-muted">{hint}</p> : null}
+    </label>
+  )
+}
+
+function ColorField({
+  label,
+  value,
+  onChange,
+  hint,
+}: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  hint: string
+}) {
+  const picker = HEX_COLOR.test(value) ? value : '#A02C68'
+  return (
+    <label className="block">
+      <span className={homeLabelClass}>{label}</span>
+      <div className="mt-1.5 flex items-center gap-3">
+        <input
+          type="color"
+          aria-label={`${label} picker`}
+          value={picker}
+          onChange={(event) => onChange(event.target.value.toUpperCase())}
+          className="h-11 w-14 cursor-pointer rounded-lg border border-border bg-white p-1"
+        />
+        <input
+          className={`${homeFieldClass} font-mono uppercase`}
+          value={value}
+          spellCheck={false}
+          maxLength={7}
+          onChange={(event) => onChange(event.target.value.toUpperCase())}
+        />
+      </div>
+      <p className="mt-1.5 text-[0.78rem] text-muted">{hint}</p>
     </label>
   )
 }
@@ -172,6 +252,14 @@ export function StoreProfileForm({ onSuccess, onError }: StoreProfileFormProps) 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(next.email)) {
       setFormError('Enter a valid email address.')
       return null
+    }
+    for (const field of COLOR_FIELDS) {
+      const value = String(next[field.key]).trim().toUpperCase()
+      if (!HEX_COLOR.test(value)) {
+        setFormError(`${field.label} must be a hex color like #A02C68.`)
+        return null
+      }
+      next[field.key] = value
     }
 
     const requiredText: { key: keyof StoreProfile; label: string }[] = [
@@ -317,6 +405,33 @@ export function StoreProfileForm({ onSuccess, onError }: StoreProfileFormProps) 
             onChange={(value) => setField('browserTitle', value)}
             hint={`The home tab reads “${profile.name || 'Store name'} | ${profile.browserTitle || 'Browser title'}”.`}
           />
+        </Section>
+
+        <Section
+          title="Colors"
+          hint="Saved colors show on the website after a refresh. No rebuild is required."
+        >
+          <div className="flex overflow-hidden rounded-xl border border-border">
+            {COLOR_FIELDS.map((field) => (
+              <span
+                key={field.key}
+                className="h-8 flex-1"
+                style={{ backgroundColor: HEX_COLOR.test(profile[field.key]) ? profile[field.key] : '#E5E7EB' }}
+                title={field.label}
+              />
+            ))}
+          </div>
+          {COLOR_FIELDS.map((field) => (
+            <ColorField
+              key={field.key}
+              label={field.label}
+              hint={field.hint}
+              value={profile[field.key]}
+              onChange={(value) =>
+                setProfile((current) => ({ ...current, [field.key]: value }))
+              }
+            />
+          ))}
         </Section>
 
         <Section title="Home text" hint="Headings and buttons on the home page.">

@@ -34,7 +34,7 @@ export function BrandPanel() {
         <div className="flex flex-col items-center text-center">
           <DressLogo className="mb-3 h-16 w-16 sm:h-[4.5rem] sm:w-[4.5rem]" />
           <h1 className="font-display text-[1.85rem] font-semibold tracking-[0.04em] text-burgundy sm:text-[2.15rem]">
-            BABY PLEATES
+            Vyapora
           </h1>
           <div className="my-2.5 flex w-40 items-center gap-2 sm:w-48">
             <span className="h-px flex-1 bg-burgundy/30" />
