@@ -1,9 +1,15 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { createCategory, updateCategory, type CategoryPayload } from '../../api/categories'
+import {
+  createCategory,
+  fetchCategories,
+  updateCategory,
+  type CategoryPayload,
+} from '../../api/categories'
 import type { Category } from '../../data/store'
 import { ApiError } from '../../lib/api'
+import { parentOptionsFor } from '../../lib/categoryTree'
 import { mediaThumbUrl } from '../../lib/mediaUrl'
 import { slugify } from '../../lib/slug'
 import { IconImage } from '../icons'
@@ -29,9 +35,31 @@ export function CategoryForm({ mode, initial }: CategoryFormProps) {
   const [description, setDescription] = useState(initial?.description ?? '')
   const [sortOrder, setSortOrder] = useState(String(initial?.sortOrder ?? 0))
   const [isActive, setIsActive] = useState(initial?.isActive ?? true)
+  const [parentId, setParentId] = useState(initial?.parentId ?? '')
+  const [allCategories, setAllCategories] = useState<Category[]>([])
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      try {
+        const list = await fetchCategories({ includeInactive: true })
+        if (!cancelled) setAllCategories(list)
+      } catch {
+        if (!cancelled) setAllCategories([])
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const parentChoices = useMemo(
+    () => parentOptionsFor(allCategories, isEdit ? initial?.id : undefined),
+    [allCategories, isEdit, initial?.id],
+  )
 
   function buildPayload(): CategoryPayload | null {
     const trimmedName = name.trim()
@@ -62,6 +90,7 @@ export function CategoryForm({ mode, initial }: CategoryFormProps) {
       description: description.trim(),
       sortOrder: order,
       isActive,
+      parentId: parentId || null,
     }
   }
 
@@ -135,6 +164,27 @@ export function CategoryForm({ mode, initial }: CategoryFormProps) {
               className={fieldClass}
               autoFocus
             />
+          </label>
+
+          <label className="flex flex-col gap-1.5">
+            <span className={labelClass}>Parent category</span>
+            <select
+              name="parentId"
+              value={parentId}
+              onChange={(e) => setParentId(e.target.value)}
+              className={fieldClass}
+            >
+              <option value="">None (root category)</option>
+              {parentChoices.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.name}
+                </option>
+              ))}
+            </select>
+            <span className="text-[0.75rem] text-muted-light">
+              Optional. Choose a parent to nest this as a subcategory (e.g. Silk
+              Sarees under Sarees).
+            </span>
           </label>
 
           <div className="flex flex-col gap-1.5">

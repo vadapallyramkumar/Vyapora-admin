@@ -7,6 +7,8 @@ export type Category = {
   sortOrder: number
   isActive: boolean
   filter?: string
+  /** Null / undefined = root category. */
+  parentId?: string | null
 }
 
 export const categories: Category[] = [

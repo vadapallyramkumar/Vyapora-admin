@@ -10,6 +10,8 @@ export type CategoryPayload = {
   sortOrder: number
   isActive: boolean
   filter?: string
+  /** Null = root category. */
+  parentId?: string | null
 }
 
 export async function fetchCategories(options?: {
