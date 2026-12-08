@@ -22,6 +22,7 @@ import { ProductCreatePage, ProductEditPage } from './pages/ProductEditPage'
 import { ProductsPage } from './pages/ProductsPage'
 import { PromoMessageCreatePage } from './pages/PromoMessageCreatePage'
 import { PromoMessageEditPage } from './pages/PromoMessageEditPage'
+import { OptionPresetsPage } from './pages/OptionPresetsPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { SocialLinkCreatePage } from './pages/SocialLinkCreatePage'
 import { SocialLinkEditPage } from './pages/SocialLinkEditPage'
@@ -61,6 +62,7 @@ export default function App() {
             <Route path="products" element={<ProductsPage />} />
             <Route path="products/new" element={<ProductCreatePage />} />
             <Route path="products/:id" element={<ProductEditPage />} />
+            <Route path="option-presets" element={<OptionPresetsPage />} />
             <Route path="categories" element={<CategoriesPage />} />
             <Route path="categories/new" element={<CategoryCreatePage />} />
             <Route path="categories/:id/edit" element={<CategoryEditPage />} />

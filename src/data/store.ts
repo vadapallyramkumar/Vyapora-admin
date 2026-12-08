@@ -5,23 +5,32 @@ export type {
   ColorGallery,
   Product,
   ProductListStatus,
+  ProductOptionDef,
   ProductPrice,
+  ProductType,
   ProductVariant,
+  VariantOptions,
 } from './products'
 export {
+  buildProductId,
+  buildVariantSku,
+  cartesianOptions,
   emptyProduct,
   getCategoryName,
   getProductById,
   getProductColorCount,
   getProductListPrice,
   getProductListStatus,
+  getProductOptionSummary,
   getProductSizeCount,
   getProductTotalStock,
   isProductOutOfStock,
   markProductInStock,
   markProductOutOfStock,
   normalizeProduct,
+  optionFingerprint,
   products,
+  syncLegacyOptionFields,
 } from './products'
 
 import { categories } from './categories'

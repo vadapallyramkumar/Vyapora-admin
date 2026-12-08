@@ -9,6 +9,7 @@ const navItems = [
   { to: '/home', label: 'Home' },
   { to: '/categories', label: 'Categories' },
   { to: '/products', label: 'Products' },
+  { to: '/option-presets', label: 'Option presets' },
   // { to: '/inventory', label: 'Inventory' },
   { to: '/media', label: 'Media' },
   { to: '/orders', label: 'Orders' },

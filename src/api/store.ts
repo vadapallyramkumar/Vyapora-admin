@@ -35,6 +35,8 @@ export type StoreProfile = {
   accentSoftColor: string
   borderColor: string
   inkColor: string
+  /** Prefix for generated product IDs / SKUs (empty = none). */
+  skuPrefix: string
   updatedAt?: string
 }
 
@@ -75,6 +77,7 @@ export const DEFAULT_STORE_PROFILE: StoreProfile = {
   accentSoftColor: '#FBF0F4',
   borderColor: '#E8D0DA',
   inkColor: '#7A1B30',
+  skuPrefix: '',
 }
 
 export async function fetchStoreProfile(): Promise<StoreProfile> {

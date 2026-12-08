@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { fetchCategories } from '../api/categories'
 import { createProduct, fetchProductBySlug, updateProduct } from '../api/products'
+import { fetchStoreProfile } from '../api/store'
 import { MediaImageList } from '../components/media/MediaImageList'
 import { VariantsPanel } from '../components/products/VariantsPanel'
 import {
+  buildProductId,
   emptyProduct,
-  getProductColorCount,
-  getProductSizeCount,
+  getProductOptionSummary,
   getProductTotalStock,
   isProductOutOfStock,
   markProductInStock,
@@ -42,9 +43,10 @@ type ProductEditorProps = {
   mode: 'create' | 'edit'
   initial: Product
   categories: Category[]
+  skuPrefix: string
 }
 
-function ProductEditor({ mode, initial, categories }: ProductEditorProps) {
+function ProductEditor({ mode, initial, categories, skuPrefix }: ProductEditorProps) {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const [draft, setDraft] = useState<Product>(initial)
@@ -54,8 +56,7 @@ function ProductEditor({ mode, initial, categories }: ProductEditorProps) {
   const tabParam = searchParams.get('tab')
   const activeTab: TabId = isTabId(tabParam) ? tabParam : 'details'
 
-  const colorCount = getProductColorCount(draft)
-  const sizeCount = getProductSizeCount(draft)
+  const optionSummary = getProductOptionSummary(draft)
   const totalStock = getProductTotalStock(draft)
 
   function setTab(next: TabId) {
@@ -74,7 +75,7 @@ function ProductEditor({ mode, initial, categories }: ProductEditorProps) {
       if (mode === 'create') {
         const slug = slugify(name)
         next.slug = slug || ''
-        next.id = slug ? `bp-${slug}` : ''
+        next.id = slug ? buildProductId(slug, skuPrefix) : ''
       }
       return next
     })
@@ -111,14 +112,50 @@ function ProductEditor({ mode, initial, categories }: ProductEditorProps) {
       return
     }
     if (variants.length === 0) {
-      setError('Add at least one variant (color/size) before saving.')
+      setError('Add at least one variant before saving.')
+      setTab('variants')
+      return
+    }
+    if (draft.productType === 'variable' && draft.options.length === 0) {
+      setError('Variable products need at least one option.')
+      setTab('variants')
+      return
+    }
+    if (
+      draft.productType === 'variable' &&
+      draft.options.some((option) => option.values.length === 0)
+    ) {
+      setError('Each option needs at least one value.')
+      setTab('variants')
+      return
+    }
+    if (variants.some((v) => v.price.selling < 0 || v.stock < 0)) {
+      setError('Variant price and stock must be non-negative.')
+      setTab('variants')
+      return
+    }
+    if (variants.some((v) => !v.sku?.trim() || !v.id?.trim())) {
+      setError('Each variant needs an id/SKU.')
       setTab('variants')
       return
     }
 
+    const productId = draft.id || buildProductId(slug, skuPrefix)
+    const normalizedVariants =
+      draft.productType === 'simple'
+        ? variants.slice(0, 1).map((variant) => ({
+            ...variant,
+            id: variant.id || productId,
+            sku: variant.sku || productId,
+            options: {},
+            size: '',
+            color: '',
+          }))
+        : variants
+
     const payload: Product = {
       ...draft,
-      id: draft.id || `bp-${slug}`,
+      id: productId,
       name,
       slug,
       description,
@@ -126,8 +163,11 @@ function ProductEditor({ mode, initial, categories }: ProductEditorProps) {
       care,
       tags,
       images,
-      variants,
-      colorGalleries: draft.colorGalleries ?? [],
+      productType: draft.productType,
+      options: draft.productType === 'simple' ? [] : draft.options,
+      variants: normalizedVariants,
+      colorGalleries:
+        draft.productType === 'simple' ? [] : (draft.colorGalleries ?? []),
     }
 
     setSaving(true)
@@ -217,10 +257,12 @@ function ProductEditor({ mode, initial, categories }: ProductEditorProps) {
                   Variants summary
                 </p>
                 <p className="mt-2 text-[0.95rem] font-semibold text-admin-ink">
-                  {colorCount} color{colorCount === 1 ? '' : 's'}
+                  {draft.productType === 'simple' ? 'Simple' : 'Variable'}
                 </p>
-                <p className="text-[0.8rem] text-muted">
-                  {sizeCount} size{sizeCount === 1 ? '' : 's'}
+                <p className="text-[0.8rem] text-muted">{optionSummary}</p>
+                <p className="mt-1 text-[0.8rem] text-muted">
+                  {draft.variants.length} variant
+                  {draft.variants.length === 1 ? '' : 's'}
                 </p>
                 <p className={`mt-1 text-[0.8rem] font-medium ${stockToneClass(totalStock)}`}>
                   {totalStock} total stock
@@ -229,8 +271,8 @@ function ProductEditor({ mode, initial, categories }: ProductEditorProps) {
 
               <div className="mt-6 rounded-xl bg-accent-pink/50 px-3.5 py-3">
                 <p className="text-[0.78rem] leading-relaxed text-burgundy">
-                  Add colors with images and manage sizes, pricing and stock for each
-                  color.
+                  Use simple mode for a single price/stock, or variable mode for
+                  configurable options and combinations.
                 </p>
               </div>
             </aside>
@@ -241,15 +283,15 @@ function ProductEditor({ mode, initial, categories }: ProductEditorProps) {
                   draft={draft}
                   categories={categories}
                   onNameChange={handleNameChange}
-                  // onSlugChange={(slug) => {
-                  //   setSlugTouched(true)
-                  //   update('slug', slugify(slug))
-                  // }}
                   onChange={update}
                 />
               ) : null}
               {activeTab === 'variants' ? (
-                <VariantsPanel draft={draft} onChange={update} />
+                <VariantsPanel
+                  draft={draft}
+                  onChange={update}
+                  skuPrefix={skuPrefix}
+                />
               ) : null}
               {activeTab === 'visibility' ? (
                 <VisibilityPanel draft={draft} onChange={update} />
@@ -539,6 +581,7 @@ export function ProductEditPage() {
   const { id: slug = '' } = useParams()
   const [product, setProduct] = useState<Product | null>(null)
   const [categories, setCategories] = useState<Category[]>([])
+  const [skuPrefix, setSkuPrefix] = useState('')
   const [loading, setLoading] = useState(true)
   const [missing, setMissing] = useState(false)
   const [error, setError] = useState('')
@@ -550,13 +593,15 @@ export function ProductEditPage() {
       setLoading(true)
       setError('')
       try {
-        const [item, cats] = await Promise.all([
+        const [item, cats, store] = await Promise.all([
           fetchProductBySlug(slug, { includeInactive: true }),
           fetchCategories({ includeInactive: true }),
+          fetchStoreProfile(),
         ])
         if (cancelled) return
         setProduct(normalizeProduct(item))
         setCategories(cats)
+        setSkuPrefix(store.skuPrefix ?? '')
       } catch (err) {
         if (!cancelled) {
           setError(err instanceof ApiError ? err.message : 'Failed to load product.')
@@ -596,6 +641,7 @@ export function ProductEditPage() {
       mode="edit"
       initial={product}
       categories={categories}
+      skuPrefix={skuPrefix}
     />
   )
 }
@@ -603,6 +649,7 @@ export function ProductEditPage() {
 export function ProductCreatePage() {
   const [initial, setInitial] = useState<Product | null>(null)
   const [categories, setCategories] = useState<Category[]>([])
+  const [skuPrefix, setSkuPrefix] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -610,9 +657,13 @@ export function ProductCreatePage() {
     let cancelled = false
     async function load() {
       try {
-        const cats = await fetchCategories({ includeInactive: true })
+        const [cats, store] = await Promise.all([
+          fetchCategories({ includeInactive: true }),
+          fetchStoreProfile(),
+        ])
         if (cancelled) return
         setCategories(cats)
+        setSkuPrefix(store.skuPrefix ?? '')
         const base = emptyProduct()
         if (cats[0]) base.categoryId = cats[0].id
         setInitial(base)
@@ -644,5 +695,12 @@ export function ProductCreatePage() {
     )
   }
 
-  return <ProductEditor mode="create" initial={initial} categories={categories} />
+  return (
+    <ProductEditor
+      mode="create"
+      initial={initial}
+      categories={categories}
+      skuPrefix={skuPrefix}
+    />
+  )
 }

@@ -6,14 +6,26 @@ export type ProductPrice = {
   currency: string
 }
 
+export type ProductType = 'simple' | 'variable'
+
+export type ProductOptionDef = {
+  name: string
+  values: string[]
+}
+
+export type VariantOptions = Record<string, string>
+
 export type ProductVariant = {
   id: string
   sku: string
+  options: VariantOptions
+  /** Legacy fields kept in sync with options.Size / options.Colour */
   size: string
   color: string
   price: ProductPrice
   stock: number
   isActive: boolean
+  image?: string
   discountPercent?: number
   /** Saved when marking out of stock so stock can be restored */
   previousStock?: number
@@ -35,6 +47,8 @@ export type Product = {
   care: string[]
   images: string[]
   colorGalleries: ColorGallery[]
+  productType: ProductType
+  options: ProductOptionDef[]
   variants: ProductVariant[]
   isNew: boolean
   featured: boolean
@@ -49,23 +63,160 @@ export type Product = {
   stock?: number
 }
 
+function normalizeVariant(raw: Partial<ProductVariant> & Record<string, unknown>): ProductVariant {
+  const rawOptions =
+    raw.options && typeof raw.options === 'object' && !Array.isArray(raw.options)
+      ? (raw.options as VariantOptions)
+      : {}
+  const options: VariantOptions = {}
+  for (const [key, value] of Object.entries(rawOptions)) {
+    if (typeof value === 'string' && key.trim() && value.trim()) {
+      options[key.trim()] = value.trim()
+    }
+  }
+  const size =
+    (typeof raw.size === 'string' && raw.size.trim()) ||
+    options.Size ||
+    options.size ||
+    ''
+  const color =
+    (typeof raw.color === 'string' && raw.color.trim()) ||
+    options.Colour ||
+    options.Color ||
+    options.color ||
+    ''
+  if (size && !options.Size && !options.size) options.Size = size
+  if (color && !options.Colour && !options.Color && !options.color) {
+    options.Colour = color
+  }
+
+  return {
+    id: String(raw.id ?? ''),
+    sku: String(raw.sku ?? ''),
+    options,
+    size,
+    color,
+    price: {
+      selling: Number(raw.price?.selling ?? 0) || 0,
+      original: Number(raw.price?.original ?? 0) || 0,
+      currency: raw.price?.currency ?? 'INR',
+    },
+    stock: Number(raw.stock ?? 0) || 0,
+    isActive: raw.isActive !== false,
+    ...(typeof raw.image === 'string' && raw.image ? { image: raw.image } : {}),
+    ...(typeof raw.discountPercent === 'number'
+      ? { discountPercent: raw.discountPercent }
+      : {}),
+    ...(typeof raw.previousStock === 'number'
+      ? { previousStock: raw.previousStock }
+      : {}),
+  }
+}
+
 /** Normalize API payloads so optional/omitted fields are safe for the editor. */
 export function normalizeProduct(raw: Product): Product {
+  const variants = (raw.variants ?? []).map((v) =>
+    normalizeVariant(v as ProductVariant & Record<string, unknown>),
+  )
+  const options =
+    Array.isArray(raw.options) && raw.options.length > 0
+      ? raw.options.map((o) => ({
+          name: o.name,
+          values: [...(o.values ?? [])],
+        }))
+      : deriveOptionsFromVariants(variants)
+  const productType: ProductType =
+    raw.productType === 'simple' || raw.productType === 'variable'
+      ? raw.productType
+      : options.length === 0
+        ? 'simple'
+        : 'variable'
+
   return {
     ...raw,
     fabric: raw.fabric ?? '',
     care: raw.care ?? [],
     images: raw.images ?? [],
     colorGalleries: raw.colorGalleries ?? [],
-    variants: raw.variants ?? [],
+    productType,
+    options: productType === 'simple' ? [] : options,
+    variants,
     tags: raw.tags ?? [],
     description: raw.description ?? '',
   }
 }
 
+export function deriveOptionsFromVariants(variants: ProductVariant[]): ProductOptionDef[] {
+  const order: string[] = []
+  const valuesByName = new Map<string, string[]>()
+  for (const variant of variants) {
+    for (const [name, value] of Object.entries(variant.options ?? {})) {
+      if (!valuesByName.has(name)) {
+        valuesByName.set(name, [])
+        order.push(name)
+      }
+      const list = valuesByName.get(name)!
+      if (value && !list.includes(value)) list.push(value)
+    }
+  }
+  return order.map((name) => ({ name, values: valuesByName.get(name) ?? [] }))
+}
+
+export function syncLegacyOptionFields(variant: ProductVariant): ProductVariant {
+  return {
+    ...variant,
+    size: variant.options.Size || variant.options.size || '',
+    color:
+      variant.options.Colour ||
+      variant.options.Color ||
+      variant.options.color ||
+      '',
+  }
+}
+
+export function buildProductId(slug: string, skuPrefix: string): string {
+  const prefix = skuPrefix.trim().replace(/-+$/g, '')
+  return prefix ? `${prefix}-${slug}` : slug
+}
+
+export function buildVariantSku(
+  productId: string,
+  options: VariantOptions,
+  fallback = 'default',
+): string {
+  const base = productId.trim() || 'product'
+  const parts = Object.keys(options)
+    .sort((a, b) => a.localeCompare(b))
+    .map((key) => options[key]!.replace(/\s+/g, '').slice(0, 3).toUpperCase())
+  return `${base}-${parts.length ? parts.join('-') : fallback.toUpperCase()}`
+}
+
+export function optionFingerprint(options: VariantOptions): string {
+  return Object.keys(options)
+    .sort((a, b) => a.localeCompare(b))
+    .map((key) => `${key}=${options[key]}`)
+    .join('|')
+}
+
+export function cartesianOptions(defs: ProductOptionDef[]): VariantOptions[] {
+  if (defs.length === 0) return [{}]
+  return defs.reduce<VariantOptions[]>(
+    (acc, def) => {
+      const next: VariantOptions[] = []
+      for (const current of acc) {
+        for (const value of def.values) {
+          next.push({ ...current, [def.name]: value })
+        }
+      }
+      return next
+    },
+    [{}],
+  )
+}
+
 export type ProductListStatus = 'Active' | 'Low stock' | 'Out of stock' | 'Inactive'
 
-export const products: Product[] = [
+const legacySampleProducts = [
   {
     id: 'bp-001',
     slug: 'rose-kanjeevaram-pattu-pavadai',
@@ -370,6 +521,10 @@ export const products: Product[] = [
   },
 ]
 
+export const products: Product[] = legacySampleProducts.map((p) =>
+  normalizeProduct(p as Product),
+)
+
 export function getProductById(id: string): Product | undefined {
   return products.find((p) => p.id === id)
 }
@@ -421,11 +576,25 @@ export function markProductInStock(variants: ProductVariant[]): ProductVariant[]
 }
 
 export function getProductColorCount(product: Product): number {
-  return new Set(product.variants.map((v) => v.color)).size
+  const colourOption = product.options.find(
+    (o) => o.name.toLowerCase() === 'colour' || o.name.toLowerCase() === 'color',
+  )
+  if (colourOption) return colourOption.values.length
+  return new Set(product.variants.map((v) => v.color).filter(Boolean)).size
 }
 
 export function getProductSizeCount(product: Product): number {
-  return new Set(product.variants.map((v) => v.size)).size
+  const sizeOption = product.options.find((o) => o.name.toLowerCase() === 'size')
+  if (sizeOption) return sizeOption.values.length
+  return new Set(product.variants.map((v) => v.size).filter(Boolean)).size
+}
+
+export function getProductOptionSummary(product: Product): string {
+  if (product.productType === 'simple') return 'Simple product'
+  if (product.options.length === 0) {
+    return `${product.variants.length} variant${product.variants.length === 1 ? '' : 's'}`
+  }
+  return product.options.map((o) => `${o.name} (${o.values.length})`).join(' · ')
 }
 
 export function getCategoryName(categoryId: string, cats: Category[] = categories): string {
@@ -444,7 +613,20 @@ export function emptyProduct(): Product {
     care: [''],
     images: [],
     colorGalleries: [],
-    variants: [],
+    productType: 'simple',
+    options: [],
+    variants: [
+      {
+        id: '',
+        sku: '',
+        options: {},
+        size: '',
+        color: '',
+        price: { selling: 0, original: 0, currency: 'INR' },
+        stock: 0,
+        isActive: true,
+      },
+    ],
     isNew: true,
     featured: false,
     isActive: true,

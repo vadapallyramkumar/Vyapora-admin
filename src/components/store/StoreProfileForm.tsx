@@ -42,6 +42,7 @@ const TEXT_KEYS = [
   'instagramUrl',
   'email',
   'whatsappGreeting',
+  'skuPrefix',
 ] as const satisfies readonly (keyof StoreProfile)[]
 
 const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/
@@ -413,6 +414,12 @@ export function StoreProfileForm({ onSuccess, onError }: StoreProfileFormProps) 
             value={profile.browserTitle}
             onChange={(value) => setField('browserTitle', value)}
             hint={`The home tab reads “${profile.name || 'Store name'} | ${profile.browserTitle || 'Browser title'}”.`}
+          />
+          <Field
+            label="SKU / product ID prefix"
+            value={profile.skuPrefix}
+            onChange={(value) => setField('skuPrefix', value)}
+            hint='Optional prefix for new product IDs (e.g. "bp" → bp-rose-dress). Leave blank for no prefix. Existing products keep their IDs.'
           />
         </Section>
 
