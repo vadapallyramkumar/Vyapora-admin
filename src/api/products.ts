@@ -8,6 +8,21 @@ export type ProductWritePayload = Omit<Product, ProductReadOnlyFields> & {
   variants: Array<Omit<ProductVariant, 'previousStock'>>
 }
 
+function sanitizeVariantPrice(price: ProductVariant['price']): ProductVariant['price'] {
+  const next: ProductVariant['price'] = {
+    selling: price.selling,
+    currency: price.currency || 'INR',
+  }
+  if (
+    price.original != null &&
+    Number.isFinite(price.original) &&
+    price.original > 0
+  ) {
+    next.original = price.original
+  }
+  return next
+}
+
 function toWritePayload(body: Product | ProductWritePayload): ProductWritePayload {
   const {
     createdAt: _createdAt,
@@ -22,7 +37,12 @@ function toWritePayload(body: Product | ProductWritePayload): ProductWritePayloa
 
   return {
     ...rest,
-    variants: (variants ?? []).map(({ previousStock: _previousStock, ...variant }) => variant),
+    variants: (variants ?? []).map(
+      ({ previousStock: _previousStock, discountPercent: _discount, ...variant }) => ({
+        ...variant,
+        price: sanitizeVariantPrice(variant.price),
+      }),
+    ),
   }
 }
 

@@ -7,9 +7,11 @@ import { MediaImageList } from '../components/media/MediaImageList'
 import { VariantsPanel } from '../components/products/VariantsPanel'
 import {
   buildProductId,
+  buildVariantPrice,
   emptyProduct,
   getProductOptionSummary,
   getProductTotalStock,
+  isOriginalPriceValid,
   isProductOutOfStock,
   markProductInStock,
   markProductOutOfStock,
@@ -51,6 +53,7 @@ function ProductEditor({ mode, initial, categories, skuPrefix }: ProductEditorPr
   const [searchParams, setSearchParams] = useSearchParams()
   const [draft, setDraft] = useState<Product>(initial)
   const [error, setError] = useState('')
+  const [priceErrors, setPriceErrors] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
 
   const tabParam = searchParams.get('tab')
@@ -134,6 +137,21 @@ function ProductEditor({ mode, initial, categories, skuPrefix }: ProductEditorPr
       setTab('variants')
       return
     }
+
+    const nextPriceErrors: Record<string, string> = {}
+    for (const variant of variants) {
+      if (!isOriginalPriceValid(variant.price)) {
+        nextPriceErrors[variant.id] =
+          'Original price must be greater than or equal to selling price.'
+      }
+    }
+    setPriceErrors(nextPriceErrors)
+    if (Object.keys(nextPriceErrors).length > 0) {
+      setError('Fix original price on highlighted variants before saving.')
+      setTab('variants')
+      return
+    }
+
     if (variants.some((v) => !v.sku?.trim() || !v.id?.trim())) {
       setError('Each variant needs an id/SKU.')
       setTab('variants')
@@ -150,8 +168,18 @@ function ProductEditor({ mode, initial, categories, skuPrefix }: ProductEditorPr
             options: {},
             size: '',
             color: '',
+            price: buildVariantPrice(
+              variant.price.selling,
+              variant.price.original,
+            ),
           }))
-        : variants
+        : variants.map((variant) => ({
+            ...variant,
+            price: buildVariantPrice(
+              variant.price.selling,
+              variant.price.original,
+            ),
+          }))
 
     const payload: Product = {
       ...draft,
@@ -289,8 +317,12 @@ function ProductEditor({ mode, initial, categories, skuPrefix }: ProductEditorPr
               {activeTab === 'variants' ? (
                 <VariantsPanel
                   draft={draft}
-                  onChange={update}
+                  onChange={(key, value) => {
+                    setPriceErrors({})
+                    update(key, value)
+                  }}
                   skuPrefix={skuPrefix}
+                  priceErrors={priceErrors}
                 />
               ) : null}
               {activeTab === 'visibility' ? (

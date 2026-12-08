@@ -13,8 +13,10 @@ export type {
 } from './products'
 export {
   buildProductId,
+  buildVariantPrice,
   buildVariantSku,
   cartesianOptions,
+  discountPercent,
   emptyProduct,
   getCategoryName,
   getProductById,
@@ -24,6 +26,7 @@ export {
   getProductOptionSummary,
   getProductSizeCount,
   getProductTotalStock,
+  isOriginalPriceValid,
   isProductOutOfStock,
   markProductInStock,
   markProductOutOfStock,

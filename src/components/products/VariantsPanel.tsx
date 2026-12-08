@@ -4,8 +4,11 @@ import {
   type OptionPreset,
 } from '../../api/optionPresets'
 import {
+  buildVariantPrice,
   buildVariantSku,
   cartesianOptions,
+  discountPercent,
+  isOriginalPriceValid,
   optionFingerprint,
   syncLegacyOptionFields,
   type ColorGallery,
@@ -34,6 +37,8 @@ type VariantsPanelProps = {
   draft: Product
   onChange: <K extends keyof Product>(key: K, value: Product[K]) => void
   skuPrefix?: string
+  /** variantId → inline price validation message */
+  priceErrors?: Record<string, string>
 }
 
 function makeSimpleVariant(
@@ -47,7 +52,9 @@ function makeSimpleVariant(
     options: {},
     size: '',
     color: '',
-    price: seed?.price ?? { selling: 0, original: 0, currency: 'INR' },
+    price: seed?.price
+      ? buildVariantPrice(seed.price.selling, seed.price.original)
+      : buildVariantPrice(0),
     stock: seed?.stock ?? 0,
     isActive: seed?.isActive ?? true,
     ...(seed?.image ? { image: seed.image } : {}),
@@ -66,17 +73,24 @@ function makeVariantFromOptions(
     options: { ...options },
     size: '',
     color: '',
-    price: seed?.price ?? { selling: 0, original: 0, currency: 'INR' },
+    price: seed?.price
+      ? buildVariantPrice(seed.price.selling, seed.price.original)
+      : buildVariantPrice(0),
     stock: seed?.stock ?? 0,
     isActive: seed?.isActive ?? true,
     ...(seed?.image ? { image: seed.image } : {}),
   })
 }
 
+function originalInputValue(original: number | undefined): string {
+  return original != null && original > 0 ? String(original) : ''
+}
+
 export function VariantsPanel({
   draft,
   onChange,
   skuPrefix = '',
+  priceErrors = {},
 }: VariantsPanelProps) {
   const [presets, setPresets] = useState<OptionPreset[]>([])
   const [pickerVariantId, setPickerVariantId] = useState<string | null>(null)
@@ -84,6 +98,9 @@ export function VariantsPanel({
   const [customValueDraft, setCustomValueDraft] = useState<Record<string, string>>(
     {},
   )
+  const [bulkSelling, setBulkSelling] = useState('')
+  const [bulkOriginal, setBulkOriginal] = useState('')
+  const [bulkError, setBulkError] = useState('')
 
   useEffect(() => {
     let cancelled = false
@@ -327,16 +344,61 @@ export function VariantsPanel({
     })
   }
 
-  function updatePrice(id: string, value: string) {
+  function updateSellingPrice(id: string, value: string) {
     const num = Number(value)
     const variant = draft.variants.find((v) => v.id === id)
     if (!variant) return
     updateVariant(id, {
-      price: {
-        ...variant.price,
-        selling: Number.isFinite(num) ? Math.max(0, num) : 0,
-      },
+      price: buildVariantPrice(
+        Number.isFinite(num) ? Math.max(0, num) : 0,
+        variant.price.original,
+      ),
     })
+  }
+
+  function updateOriginalPrice(id: string, value: string) {
+    const variant = draft.variants.find((v) => v.id === id)
+    if (!variant) return
+    const trimmed = value.trim()
+    if (!trimmed) {
+      updateVariant(id, {
+        price: buildVariantPrice(variant.price.selling, null),
+      })
+      return
+    }
+    const num = Number(trimmed)
+    updateVariant(id, {
+      price: buildVariantPrice(
+        variant.price.selling,
+        Number.isFinite(num) ? num : null,
+      ),
+    })
+  }
+
+  function applyBulkPricing() {
+    setBulkError('')
+    if (draft.variants.length === 0) return
+    const selling = Number(bulkSelling)
+    if (!Number.isFinite(selling) || selling < 0) {
+      setBulkError('Enter a valid selling price to apply.')
+      return
+    }
+    const originalTrimmed = bulkOriginal.trim()
+    let original: number | null = null
+    if (originalTrimmed) {
+      const parsed = Number(originalTrimmed)
+      if (!Number.isFinite(parsed) || parsed < 0) {
+        setBulkError('Original price must be a non-negative number.')
+        return
+      }
+      if (parsed < selling) {
+        setBulkError('Original price must be ≥ selling price.')
+        return
+      }
+      original = parsed > 0 ? parsed : null
+    }
+    const price = buildVariantPrice(selling, original)
+    setVariants(draft.variants.map((variant) => ({ ...variant, price })))
   }
 
   function removeVariant(id: string) {
@@ -416,6 +478,11 @@ export function VariantsPanel({
             setPickerVariantId(
               draft.variants[0]?.id || makeSimpleVariant(draft.id).id,
             )
+          }
+          priceError={
+            draft.variants[0]
+              ? priceErrors[draft.variants[0].id]
+              : undefined
           }
         />
       ) : (
@@ -635,8 +702,51 @@ export function VariantsPanel({
                 Variant rows
               </h3>
               <p className="text-[0.78rem] text-muted">
-                Set price, stock, SKU, and optional image per combination.
+                Set selling price, optional original price, stock, SKU, and image per
+                combination.
               </p>
+              {draft.variants.length > 0 ? (
+                <div className="mt-3 flex flex-wrap items-end gap-2 rounded-lg bg-admin-bg/40 p-3">
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[0.72rem] font-medium text-muted">
+                      Bulk selling (₹)
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      className={`${compactFieldClass} w-28`}
+                      value={bulkSelling}
+                      onChange={(e) => setBulkSelling(e.target.value)}
+                      placeholder="0"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[0.72rem] font-medium text-muted">
+                      Bulk original (₹)
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      className={`${compactFieldClass} w-28`}
+                      value={bulkOriginal}
+                      onChange={(e) => setBulkOriginal(e.target.value)}
+                      placeholder="Optional"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={applyBulkPricing}
+                    className="rounded-lg bg-burgundy px-3 py-2 text-[0.78rem] font-semibold text-white transition hover:bg-burgundy-dark"
+                  >
+                    Apply to all
+                  </button>
+                  {bulkError ? (
+                    <p className="w-full text-[0.78rem] text-burgundy-soft" role="alert">
+                      {bulkError}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
             {draft.variants.length === 0 ? (
               <p className="px-5 py-10 text-center text-[0.85rem] text-muted">
@@ -644,7 +754,7 @@ export function VariantsPanel({
               </p>
             ) : (
               <div className="overflow-x-auto p-4 sm:p-5">
-                <table className="w-full min-w-[640px] text-left text-[0.85rem]">
+                <table className="w-full min-w-[760px] text-left text-[0.85rem]">
                   <thead>
                     <tr className="text-[0.68rem] tracking-[0.08em] text-muted-light uppercase">
                       {draft.options.map((option) => (
@@ -652,7 +762,9 @@ export function VariantsPanel({
                           {option.name}
                         </th>
                       ))}
-                      <th className="pb-2 pr-2 font-medium">Price (₹)</th>
+                      <th className="pb-2 pr-2 font-medium">Selling (₹)</th>
+                      <th className="pb-2 pr-2 font-medium">Original (₹)</th>
+                      <th className="pb-2 pr-2 font-medium">Discount</th>
                       <th className="pb-2 pr-2 font-medium">Stock</th>
                       <th className="pb-2 pr-2 font-medium">SKU</th>
                       <th className="pb-2 pr-2 font-medium">Image</th>
@@ -660,88 +772,118 @@ export function VariantsPanel({
                     </tr>
                   </thead>
                   <tbody>
-                    {draft.variants.map((variant) => (
-                      <tr key={variant.id} className="border-t border-border/50">
-                        {draft.options.map((option) => (
-                          <td key={option.name} className="py-2 pr-2">
-                            <select
-                              className={`${compactFieldClass} min-w-[5.5rem]`}
-                              value={variant.options[option.name] ?? ''}
+                    {draft.variants.map((variant) => {
+                      const discount = discountPercent(variant.price)
+                      const rowError = priceErrors[variant.id]
+                      return (
+                        <tr key={variant.id} className="border-t border-border/50">
+                          {draft.options.map((option) => (
+                            <td key={option.name} className="py-2 pr-2 align-top">
+                              <select
+                                className={`${compactFieldClass} min-w-[5.5rem]`}
+                                value={variant.options[option.name] ?? ''}
+                                onChange={(e) =>
+                                  updateVariantOption(
+                                    variant.id,
+                                    option.name,
+                                    e.target.value,
+                                  )
+                                }
+                              >
+                                {option.values.map((value) => (
+                                  <option key={value} value={value}>
+                                    {value}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                          ))}
+                          <td className="py-2 pr-2 align-top">
+                            <input
+                              type="number"
+                              min={0}
+                              className={`${compactFieldClass} w-24`}
+                              value={variant.price.selling}
                               onChange={(e) =>
-                                updateVariantOption(
-                                  variant.id,
-                                  option.name,
-                                  e.target.value,
-                                )
+                                updateSellingPrice(variant.id, e.target.value)
                               }
-                            >
-                              {option.values.map((value) => (
-                                <option key={value} value={value}>
-                                  {value}
-                                </option>
-                              ))}
-                            </select>
+                            />
                           </td>
-                        ))}
-                        <td className="py-2 pr-2">
-                          <input
-                            type="number"
-                            min={0}
-                            className={`${compactFieldClass} w-24`}
-                            value={variant.price.selling}
-                            onChange={(e) =>
-                              updatePrice(variant.id, e.target.value)
-                            }
-                          />
-                        </td>
-                        <td className="py-2 pr-2">
-                          <input
-                            type="number"
-                            min={0}
-                            className={`${compactFieldClass} w-20`}
-                            value={variant.stock}
-                            onChange={(e) =>
-                              updateVariant(variant.id, {
-                                stock: Math.max(0, Number(e.target.value) || 0),
-                              })
-                            }
-                          />
-                        </td>
-                        <td className="py-2 pr-2">
-                          <input
-                            className={compactFieldClass}
-                            value={variant.sku}
-                            onChange={(e) =>
-                              updateVariant(variant.id, {
-                                sku: e.target.value,
-                                id: e.target.value || variant.id,
-                              })
-                            }
-                            placeholder="SKU"
-                          />
-                        </td>
-                        <td className="py-2 pr-2">
-                          <button
-                            type="button"
-                            onClick={() => setPickerVariantId(variant.id)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1.5 text-[0.75rem] text-admin-ink hover:bg-admin-bg"
-                          >
-                            <IconImage className="h-3.5 w-3.5 text-muted" />
-                            {variant.image ? 'Change' : 'Add'}
-                          </button>
-                        </td>
-                        <td className="py-2">
-                          <button
-                            type="button"
-                            onClick={() => removeVariant(variant.id)}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-burgundy-soft transition hover:bg-accent-pink"
-                            title="Remove variant"
-                          >
-                            <IconTrash className="h-4 w-4" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                          <td className="py-2 pr-2 align-top">
+                            <input
+                              type="number"
+                              min={0}
+                              className={`${compactFieldClass} w-24 ${
+                                !isOriginalPriceValid(variant.price) || rowError
+                                  ? 'border-burgundy-soft'
+                                  : ''
+                              }`}
+                              value={originalInputValue(variant.price.original)}
+                              onChange={(e) =>
+                                updateOriginalPrice(variant.id, e.target.value)
+                              }
+                              placeholder="Optional"
+                            />
+                            {rowError ? (
+                              <p className="mt-1 max-w-[8rem] text-[0.7rem] text-burgundy-soft">
+                                {rowError}
+                              </p>
+                            ) : null}
+                          </td>
+                          <td className="py-2 pr-2 align-top">
+                            <span className="text-[0.8rem] text-muted">
+                              {discount != null ? `${discount}%` : '—'}
+                            </span>
+                          </td>
+                          <td className="py-2 pr-2 align-top">
+                            <input
+                              type="number"
+                              min={0}
+                              className={`${compactFieldClass} w-20`}
+                              value={variant.stock}
+                              onChange={(e) =>
+                                updateVariant(variant.id, {
+                                  stock: Math.max(0, Number(e.target.value) || 0),
+                                })
+                              }
+                            />
+                          </td>
+                          <td className="py-2 pr-2 align-top">
+                            <input
+                              className={compactFieldClass}
+                              value={variant.sku}
+                              onChange={(e) =>
+                                updateVariant(variant.id, {
+                                  sku: e.target.value,
+                                  id: e.target.value || variant.id,
+                                })
+                              }
+                              placeholder="SKU"
+                            />
+                          </td>
+                          <td className="py-2 pr-2 align-top">
+                            <button
+                              type="button"
+                              onClick={() => setPickerVariantId(variant.id)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1.5 text-[0.75rem] text-admin-ink hover:bg-admin-bg"
+                            >
+                              <IconImage className="h-3.5 w-3.5 text-muted" />
+                              {variant.image ? 'Change' : 'Add'}
+                            </button>
+                          </td>
+                          <td className="py-2 align-top">
+                            <button
+                              type="button"
+                              onClick={() => removeVariant(variant.id)}
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-burgundy-soft transition hover:bg-accent-pink"
+                              title="Remove variant"
+                            >
+                              <IconTrash className="h-4 w-4" />
+                            </button>
+                          </td>
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -767,11 +909,15 @@ function SimpleVariantEditor({
   variant,
   onChange,
   onPickImage,
+  priceError,
 }: {
   variant: ProductVariant
   onChange: (variant: ProductVariant) => void
   onPickImage: () => void
+  priceError?: string
 }) {
+  const discount = discountPercent(variant.price)
+
   return (
     <section className="space-y-4 rounded-xl border border-border/70 bg-white p-4 sm:p-5">
       <p className="text-[0.82rem] text-muted">
@@ -781,7 +927,7 @@ function SimpleVariantEditor({
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="flex flex-col gap-1.5">
           <span className="text-[0.8rem] font-medium text-admin-ink">
-            Price (₹)
+            Selling price (₹)
           </span>
           <input
             type="number"
@@ -791,13 +937,52 @@ function SimpleVariantEditor({
             onChange={(e) =>
               onChange({
                 ...variant,
-                price: {
-                  ...variant.price,
-                  selling: Math.max(0, Number(e.target.value) || 0),
-                },
+                price: buildVariantPrice(
+                  Math.max(0, Number(e.target.value) || 0),
+                  variant.price.original,
+                ),
               })
             }
           />
+        </label>
+        <label className="flex flex-col gap-1.5">
+          <span className="text-[0.8rem] font-medium text-admin-ink">
+            Original price (₹, optional)
+          </span>
+          <input
+            type="number"
+            min={0}
+            className={`${compactFieldClass} ${
+              !isOriginalPriceValid(variant.price) || priceError
+                ? 'border-burgundy-soft'
+                : ''
+            }`}
+            value={originalInputValue(variant.price.original)}
+            onChange={(e) => {
+              const trimmed = e.target.value.trim()
+              if (!trimmed) {
+                onChange({
+                  ...variant,
+                  price: buildVariantPrice(variant.price.selling, null),
+                })
+                return
+              }
+              const num = Number(trimmed)
+              onChange({
+                ...variant,
+                price: buildVariantPrice(
+                  variant.price.selling,
+                  Number.isFinite(num) ? num : null,
+                ),
+              })
+            }}
+            placeholder="Leave blank for no compare-at"
+          />
+          {priceError ? (
+            <span className="text-[0.75rem] text-burgundy-soft">{priceError}</span>
+          ) : discount != null ? (
+            <span className="text-[0.75rem] text-muted">{discount}% off</span>
+          ) : null}
         </label>
         <label className="flex flex-col gap-1.5">
           <span className="text-[0.8rem] font-medium text-admin-ink">Stock</span>
@@ -814,7 +999,7 @@ function SimpleVariantEditor({
             }
           />
         </label>
-        <label className="flex flex-col gap-1.5 sm:col-span-2">
+        <label className="flex flex-col gap-1.5">
           <span className="text-[0.8rem] font-medium text-admin-ink">SKU</span>
           <input
             className={compactFieldClass}

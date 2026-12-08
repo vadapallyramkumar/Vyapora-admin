@@ -2,8 +2,49 @@ import { categories, type Category } from './categories'
 
 export type ProductPrice = {
   selling: number
-  original: number
+  /** Optional compare-at price. Omit when unset — never send 0 as a stand-in. */
+  original?: number
   currency: string
+}
+
+export function discountPercent(price: ProductPrice): number | null {
+  if (
+    price.original == null ||
+    !Number.isFinite(price.original) ||
+    price.original <= 0 ||
+    price.original <= price.selling
+  ) {
+    return null
+  }
+  return Math.round((1 - price.selling / price.original) * 100)
+}
+
+/** Build a price object; empty/cleared original is omitted (not 0). */
+export function buildVariantPrice(
+  selling: number,
+  original?: number | null,
+): ProductPrice {
+  const next: ProductPrice = {
+    selling: Number.isFinite(selling) ? Math.max(0, selling) : 0,
+    currency: 'INR',
+  }
+  if (
+    original != null &&
+    Number.isFinite(original) &&
+    original > 0
+  ) {
+    next.original = original
+  }
+  return next
+}
+
+export function isOriginalPriceValid(price: ProductPrice): boolean {
+  if (price.original == null) return true
+  return (
+    Number.isFinite(price.original) &&
+    price.original >= 0 &&
+    price.original >= price.selling
+  )
 }
 
 export type ProductType = 'simple' | 'variable'
@@ -96,11 +137,21 @@ function normalizeVariant(raw: Partial<ProductVariant> & Record<string, unknown>
     options,
     size,
     color,
-    price: {
-      selling: Number(raw.price?.selling ?? 0) || 0,
-      original: Number(raw.price?.original ?? 0) || 0,
-      currency: raw.price?.currency ?? 'INR',
-    },
+    price: (() => {
+      const selling = Number(raw.price?.selling ?? 0) || 0
+      const originalRaw = (raw.price as { original?: unknown } | undefined)
+        ?.original
+      const original =
+        originalRaw == null || originalRaw === ''
+          ? undefined
+          : Number(originalRaw)
+      return buildVariantPrice(
+        selling,
+        original != null && Number.isFinite(original) && original > 0
+          ? original
+          : null,
+      )
+    })(),
     stock: Number(raw.stock ?? 0) || 0,
     isActive: raw.isActive !== false,
     ...(typeof raw.image === 'string' && raw.image ? { image: raw.image } : {}),
@@ -622,7 +673,7 @@ export function emptyProduct(): Product {
         options: {},
         size: '',
         color: '',
-        price: { selling: 0, original: 0, currency: 'INR' },
+        price: buildVariantPrice(0),
         stock: 0,
         isActive: true,
       },
